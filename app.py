@@ -20,10 +20,12 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
+from sklearn.metrics import roc_auc_score, roc_curve
 
 import dashboard_style as ds
 import ml
-from dashboard_style import AMBER, BLUE, BORDER, DOWN, GRAY, MUTED, UP
+from dashboard_style import AMBER, BLUE, BORDER, DOWN, GRAY, MUTED, PURPLE, UP
 from features import FEATURE_COLS
 
 ROOT = Path(__file__).resolve().parent
@@ -78,6 +80,41 @@ def lift_ci(period: str, threshold: float, n_boot: int = 2000) -> pd.Series:
     _, trades, sel, _ = load_data()
     t = trades[trades["period"] == period]
     return ml.bootstrap_lift(t, sel["rule_a"], threshold, n_boot=n_boot)
+
+
+@st.cache_data
+def roc_data(period: str) -> dict:
+    """ROC curve of each tuned classifier (notebook 09, figures_final/val_roc_calibration.png)."""
+    _, trades, *_ = load_data()
+    t = trades[trades["period"] == period]
+    out = {}
+    for name in ["logistic", "random_forest", "gradient_boosting"]:
+        p = ml.predict_p(joblib.load(ROOT / f"models/{name}.joblib"), t)
+        fpr, tpr, _ = roc_curve(t["label"], p)
+        out[name] = (fpr, tpr, roc_auc_score(t["label"], p))
+    return out
+
+
+@st.cache_data
+def test_methods() -> dict:
+    """The four ways of picking test trades compared in notebook 10 (figures_final/test_equity.png)."""
+    _, trades, sel, _ = load_data()
+    test = trades[trades["period"] == "Test"]
+    tb = ml.add_pred_r(test, joblib.load(ROOT / "model_b.joblib"))
+    return {
+        "Every signal": test,
+        "Method A · classifier + EV": test[test["kept"]],
+        "Method B · predicted R": tb[tb["pred_r"] >= sel["threshold_b"]],
+        "Simple rule · planned R:R": test[test[sel["rule_rr"]] >= sel["threshold_rr"]],
+    }
+
+
+@st.cache_data
+def rule_tables(period: str) -> dict:
+    """Threshold tables for the p and EV rules (notebook 09, figures_final/val_rule_comparison.png)."""
+    _, trades, *_ = load_data()
+    t = trades[trades["period"] == period]
+    return {rule: ml.threshold_table(t, rule) for rule in ["p", "ev"]}
 
 
 @st.cache_data
@@ -250,9 +287,36 @@ with tab_over:
              'Only validation and test are honest out-of-sample views.</div>')
 
     st.write("")
+    with st.container(key="panel-methods"):
+        html(ds.panel_head("02", "Test period · four ways to pick trades",
+                           "notebook 10 · figures_final/test_equity.png"))
+        methods = test_methods()
+        fig = go.Figure()
+        styles = [(GRAY, "solid", 2), (BLUE, "solid", 2.2), (AMBER, "dash", 2), (PURPLE, "solid", 2)]
+        for (label, mt), (color, dash, w) in zip(methods.items(), styles):
+            mt = mt.sort_values("exit_date")
+            eq = mt["r_multiple"].cumsum()
+            fig.add_trace(go.Scatter(
+                x=mt["exit_date"], y=eq, mode="lines", line=dict(color=color, width=w, dash=dash),
+                name=f"{label} · {len(mt)} trades · {mt['r_multiple'].mean():+.2f}R",
+                hovertemplate=f"{label}: %{{y:+.1f}}R<extra></extra>"))
+            fig.add_annotation(x=mt["exit_date"].iloc[-1], y=eq.iloc[-1], text=f"{eq.iloc[-1]:+.0f}R",
+                               showarrow=False, xanchor="left", xshift=6, font=dict(color=color, size=11),
+                               bgcolor="#131722")
+        fig.add_hline(y=0, line_color=BORDER)
+        fig.update_yaxes(title="Cumulative R", ticksuffix="R")
+        ds.style_fig(fig, height=360, hovermode="x unified")
+        fig.update_layout(legend=dict(orientation="v", y=0.02, yanchor="bottom", x=0.01,
+                                      bgcolor="rgba(19,23,34,0.85)", bordercolor=BORDER, borderwidth=1))
+        chart(fig)
+        html(f'<div class="note">Method B kept all {len(methods["Method B · predicted R"])} test trades, '
+             'so its dashed line sits on top of "every signal". The simple rule keeps trades with '
+             f'planned R:R ≥ {sel["threshold_rr"]:.2f}. None of the filters beat taking every signal.</div>')
+
+    st.write("")
     left, right = st.columns([2.1, 1], gap="medium")
     with left, st.container(key="panel-results"):
-        html(ds.panel_head("02", "Results by period", "avg R per trade · bootstrap 95% CI"))
+        html(ds.panel_head("03", "Results by period", "avg R per trade · bootstrap 95% CI"))
         rows = []
         for p in PERIODS:
             t = trades[trades["period"] == p]
@@ -267,13 +331,13 @@ with tab_over:
                 f"<td class='grp'>{int(filt['n_trades']):,}</td>"
                 f"<td class='{r_tone(filt['avg_r'])}'>{filt['avg_r']:+.3f}</td>"
                 f"<td class='{r_tone(lift)}'>{lift:+.3f}</td></tr>")
-        html("<table class='tbl'><tr><th>Period</th><th>N</th><th>Win</th><th>Avg R</th>"
-             "<th>95% CI</th><th class='grp'>ML N</th><th>ML R</th><th>Lift</th></tr>"
-             + "".join(rows) + "</table>")
+        html("<div style='overflow-x:auto'><table class='tbl'><tr><th>Period</th><th>N</th><th>Win</th>"
+             "<th>Avg R</th><th>95% CI</th><th class='grp'>ML N</th><th>ML R</th><th>Lift</th></tr>"
+             + "".join(rows) + "</table></div>")
         html('<div class="note" style="margin-top:8px">Left: take every signal. Right of the divider: '
              'only trades with EV ≥ the frozen cut-off.</div>')
     with right, st.container(key="panel-verdict"):
-        html(ds.panel_head("03", "Verdict"))
+        html(ds.panel_head("04", "Verdict"))
         html(f'<div class="verdict">'
              f'<div class="row"><span class="ic up">✓</span><span><b>It ranks.</b> AUC 0.64 on validation '
              f'and on test — better than a coin flip.</span></div>'
@@ -407,27 +471,81 @@ with tab_model:
                              marker=dict(color=BLUE, cornerradius=3),
                              text=[f"{v:.3f}" for v in ms["val"]], textposition="outside", cliponaxis=False,
                              hovertemplate="%{x} validation: %{y:.3f}<extra></extra>"))
-        fig.add_hline(y=0.5, line_dash="dash", line_color=DOWN, annotation_text="RANDOM 0.50",
-                      annotation_position="bottom left", annotation_font_color=DOWN)
+        fig.add_hline(y=0.5, line_dash="dash", line_color=DOWN)
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", name="random = 0.50",
+                                 line=dict(color=DOWN, dash="dash")))
         fig.update_yaxes(range=[0.4, 0.75], title="ROC AUC")
         chart(ds.style_fig(fig, barmode="group", height=360))
         html('<div class="note">All three are within one CV standard deviation of each other; '
              'gradient boosting has the best validation AUC.</div>')
-    with c2, st.container(key="panel-imp"):
-        html(ds.panel_head("M2", "What the model uses", "permutation importance on validation"))
+    with c2, st.container(key="panel-roc"):
+        html(ds.panel_head("M2", "ROC curves", "notebook 09 · val_roc_calibration.png"))
+        roc_period = st.segmented_control("Period", ["Validation", "Test"], default="Validation",
+                                          key="roc_period", label_visibility="collapsed") or "Validation"
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=[0, 1], y=[0, 1], mode="lines", name="random (0.50)",
+                                 line=dict(color=GRAY, dash="dash", width=1.2), hoverinfo="skip"))
+        for (name, (fpr, tpr, auc)), color in zip(roc_data(roc_period).items(), [AMBER, PURPLE, BLUE]):
+            label = {"logistic": "Logistic", "random_forest": "Random forest",
+                     "gradient_boosting": "Grad boost"}[name]
+            fig.add_trace(go.Scatter(x=fpr, y=tpr, mode="lines", name=f"{label} · AUC {auc:.3f}",
+                                     line=dict(color=color, width=2.4 if name == "gradient_boosting" else 1.6),
+                                     hovertemplate=f"{label}: FPR %{{x:.2f}} → TPR %{{y:.2f}}<extra></extra>"))
+        fig.update_xaxes(title="False positive rate", range=[0, 1])
+        fig.update_yaxes(title="True positive rate", range=[0, 1])
+        ds.style_fig(fig, height=318)
+        fig.update_layout(legend=dict(orientation="v", x=0.98, xanchor="right", y=0.02, yanchor="bottom",
+                                      bgcolor="rgba(19,23,34,0.85)", bordercolor=BORDER, borderwidth=1))
+        chart(fig)
+
+    st.write("")
+    c1, c2 = st.columns(2, gap="medium")
+    with c1, st.container(key="panel-imp"):
+        html(ds.panel_head("M3", "What the model uses", "permutation importance on validation"))
         with st.spinner("Computing permutation importance…"):
             imp = importance().head(12)[::-1]
         fig = go.Figure(go.Bar(y=imp.index, x=imp.values, orientation="h",
                                marker=dict(color=BLUE, cornerradius=3),
                                hovertemplate="%{y}: %{x:.4f}<extra></extra>"))
         fig.update_xaxes(title="AUC drop when the feature is shuffled")
-        chart(ds.style_fig(fig, height=360, yside="left"))
+        chart(ds.style_fig(fig, height=380, yside="left"))
         html('<div class="note">Planned reward/risk dominates: the model mostly learns that '
              'close targets get hit more often.</div>')
+    with c2, st.container(key="panel-rules"):
+        html(ds.panel_head("M4", "Ranking rule: p vs EV", "notebook 09 · val_rule_comparison.png"))
+        rule_period = st.segmented_control("Period", PERIODS[1:], default="Validation",
+                                           key="rule_period", label_visibility="collapsed") or "Validation"
+        tabs_r = rule_tables(rule_period)
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.1,
+                            subplot_titles=("AVG R PER KEPT TRADE", "WIN RATE OF KEPT TRADES"))
+        for (rule, tb), color in zip(tabs_r.items(), [AMBER, BLUE]):
+            label = {"p": "p (win probability)", "ev": "EV (expected R)"}[rule]
+            x = tb["kept_share"] * 100
+            fig.add_trace(go.Scatter(x=x, y=tb["avg_r"], mode="lines+markers", name=label,
+                                     line=dict(color=color, width=2), marker=dict(size=5),
+                                     hovertemplate=f"{label}: keep %{{x:.0f}}% → %{{y:+.3f}}R<extra></extra>"),
+                          row=1, col=1)
+            fig.add_trace(go.Scatter(x=x, y=tb["win_rate"] * 100, mode="lines+markers", name=label,
+                                     showlegend=False, line=dict(color=color, width=2), marker=dict(size=5),
+                                     hovertemplate=f"{label}: keep %{{x:.0f}}% → win %{{y:.1f}}%<extra></extra>"),
+                          row=2, col=1)
+        for r in (1, 2):
+            fig.add_vrect(x0=0, x1=25, fillcolor="rgba(139,149,165,0.08)", line_width=0, row=r, col=1)
+        fig.add_hline(y=tabs_r["ev"].loc[0, "avg_r"], line_dash="dash", line_color=GRAY, row=1, col=1)
+        fig.update_xaxes(autorange="reversed", ticksuffix="%")
+        fig.update_xaxes(title="Share of trades kept (grey = < 25%, not allowed)", row=2, col=1)
+        fig.update_yaxes(ticksuffix="R", row=1, col=1)
+        fig.update_yaxes(ticksuffix="%", row=2, col=1)
+        fig.update_annotations(font=dict(size=10, color=MUTED), x=0, xanchor="left")
+        ds.style_fig(fig, height=400, margin=dict(l=8, r=8, t=56, b=8))
+        fig.update_layout(legend=dict(y=1.1))
+        chart(fig)
+        html('<div class="note">Ranking by p raises the win rate but not average R; EV holds its R, '
+             'which is why EV was chosen on validation. Dashed line = every signal.</div>')
 
     st.write("")
     with st.container(key="panel-buckets"):
-        html(ds.panel_head("M3", "Does a higher score mean a better trade?",
+        html(ds.panel_head("M5", "Does a higher score mean a better trade?",
                            "a useful score rises left → right · compare Validation with Test"))
         c = st.columns([1, 1, 2])
         period = c[0].selectbox("Period", PERIODS, index=2, key="bucket_period")

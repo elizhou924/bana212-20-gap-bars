@@ -29,6 +29,7 @@ DOWN = "#EF5350"        # losses
 BLUE = "#3D8BFD"        # ML filter
 AMBER = "#D88A1E"       # accent / chosen cut-off
 GRAY = "#8B95A5"        # baseline (every signal)
+PURPLE = "#B07CE8"      # 4th comparison line (simple rule)
 
 MONO = "'JetBrains Mono', 'SF Mono', Menlo, monospace"
 SANS = "'IBM Plex Sans', -apple-system, 'Segoe UI', sans-serif"
