@@ -95,6 +95,25 @@ Run the notebooks from the repository root, so that `import strategy` and the ot
 We used Python 3.14. `HistGradientBoosting` is not used because its compiled module was blocked on our machine;
 `GradientBoosting` is used instead.
 
+## Dashboard
+
+`app.py` is an interactive Streamlit dashboard built on the files already in the repository
+(`trades_final.parquet`, `selection.json`, `model_a.joblib`, `models/model_summary.json`).
+It scores the trades with the frozen model using the same functions as notebooks 09 – 11, so its numbers match the report.
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+| Tab | What it shows |
+|---|---|
+| Overview | Headline results, cumulative R across train / validation / test, every signal vs the ML filter |
+| Explore trades | Filters (period, direction, sector, VIX, ML filter) with R distribution, exit reasons, sector and year breakdowns |
+| Model | Classifier comparison (CV and validation AUC), permutation importance, average R by score group, calibration |
+| Threshold simulator | Move the EV cut-off and see trades kept, average R and lift with a bootstrap CI |
+| Trade list | Every filled trade; click one to see its planned levels, result and features |
+
 ## Limitations
 
 - **Survivorship bias:** the universe is today's S&P 500 members that joined before 2021, so past winners are over-represented.
