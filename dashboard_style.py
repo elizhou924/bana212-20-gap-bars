@@ -165,7 +165,42 @@ section[data-testid="stSidebar"] {{ background: #0F131B; border-right: 1px solid
 .kpi.up:before {{ background: {UP}; }} .kpi.down:before {{ background: {DOWN}; }} .kpi.blue:before {{ background: {BLUE}; }}
 .kpi .l {{ font-family: {MONO}; font-size: .66rem; letter-spacing: .12em; color: {MUTED}; text-transform: uppercase;
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.kpi .v {{ font-family: {MONO}; font-size: 1.55rem; font-weight: 600; color: #F0F3FA; margin-top: 4px; line-height: 1.2; }}
+.kpi .vrow {{ display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: 4px; }}
+.kpi .v {{ font-family: {MONO}; font-size: 1.55rem; font-weight: 600; color: #F0F3FA; line-height: 1.2;
+           border-radius: 3px; padding: 0 2px; margin-left: -2px; }}
+.chg {{ font-family: {MONO}; font-size: .68rem; font-weight: 600; padding: 1px 6px; border-radius: 3px;
+        white-space: nowrap; background: rgba(139,149,165,.12); color: {MUTED};
+        max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
+.topbar .brand {{ white-space: nowrap; }}
+.chg.up {{ background: rgba(38,166,154,.14); color: {UP}; }}
+.chg.down {{ background: rgba(239,83,80,.14); color: {DOWN}; }}
+@keyframes tickUp {{ 0% {{ background: rgba(38,166,154,.45); }} 100% {{ background: transparent; }} }}
+@keyframes tickDown {{ 0% {{ background: rgba(239,83,80,.45); }} 100% {{ background: transparent; }} }}
+.fl-up {{ animation: tickUp .9s ease-out; }} .fl-down {{ animation: tickDown .9s ease-out; }}
+@media (prefers-reduced-motion: reduce) {{ .fl-up, .fl-down {{ animation: none; }} }}
+
+/* ---------- tabular figures everywhere numbers line up ---------- */
+.kpi, .tbl, .kv, .tk, .topbar, .ticket, [data-testid="stDataFrame"], .js-plotly-plot {{
+  font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }}
+
+/* ---------- order ticket (trade blotter) ---------- */
+.ticket {{ display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; background: #0E121A;
+           border: 1px solid {BORDER}; border-radius: 6px; margin-bottom: 12px; overflow: hidden; }}
+.ticket .side {{ font-family: {MONO}; font-weight: 700; font-size: .8rem; letter-spacing: .08em;
+                 display: flex; align-items: center; padding: 0 16px; }}
+.side.long {{ background: rgba(38,166,154,.18); color: {UP}; }}
+.side.short {{ background: rgba(239,83,80,.18); color: {DOWN}; }}
+.ticket .tf {{ padding: 8px 16px; border-left: 1px solid {BORDER}; flex: 1 1 auto; }}
+.ticket .tf .l {{ font-family: {MONO}; font-size: .6rem; letter-spacing: .12em; color: {MUTED}; text-transform: uppercase; }}
+.ticket .tf .v {{ font-family: {MONO}; font-size: .9rem; font-weight: 600; color: #F0F3FA; white-space: nowrap; }}
+.ticket .tf .v.up {{ color: {UP}; }} .ticket .tf .v.down {{ color: {DOWN}; }}
+
+/* ---------- status bar ---------- */
+.topbar .stat {{ display: inline-flex; gap: 0; flex-wrap: wrap; }}
+.topbar .stat span {{ padding: 0 10px; border-left: 1px solid {BORDER}; }}
+.topbar .stat span:first-child {{ border-left: none; }}
+.topbar .stat b {{ color: {TEXT}; font-weight: 600; }}
+.topbar .stat .ok {{ color: {UP}; }}
 .kpi .s {{ font-family: {MONO}; font-size: .72rem; color: {MUTED}; margin-top: 3px; white-space: nowrap;
            overflow: hidden; text-overflow: ellipsis; }}
 .up {{ color: {UP}; }} .down {{ color: {DOWN}; }} .flat {{ color: {MUTED}; }}
@@ -208,6 +243,9 @@ section[data-testid="stSidebar"] {{ background: #0F131B; border-right: 1px solid
                            text-transform: uppercase; color: {MUTED}; }}
 [data-testid="stTab"][aria-selected="true"] {{ background: {PANEL}; box-shadow: inset 0 -2px 0 {AMBER}; }}
 [data-testid="stTab"][aria-selected="true"] p {{ color: {TEXT}; }}
+[data-testid="stTab"] p strong {{ color: {AMBER}; font-weight: 700; background: rgba(216,138,30,.12);
+                                  border: 1px solid rgba(216,138,30,.35); border-radius: 3px;
+                                  padding: 0 5px; margin-right: 6px; }}
 
 /* ---------- widgets ---------- */
 [data-testid="stWidgetLabel"] p {{ font-family: {MONO}; font-size: .66rem; letter-spacing: .1em;
@@ -220,9 +258,30 @@ section[data-testid="stSidebar"] {{ background: #0F131B; border-right: 1px solid
 # HTML building blocks
 # ---------------------------------------------------------------------
 
-def topbar(right: str) -> str:
+def topbar(status: list[str]) -> str:
+    """Brand on the left, system status fields (real facts about the data and model) on the right."""
+    cells = "".join(f"<span>{s}</span>" for s in status)
     return (f'<div class="topbar"><span class="brand"><span class="dot"></span>GAP<b>20</b> // '
-            f'SIGNAL TERMINAL</span><span>{right}</span></div>')
+            f'SIGNAL TERMINAL</span><span class="stat">{cells}</span></div>')
+
+
+KEYS_JS = """
+<script>
+// Keys 1-5 switch tabs (ignored while typing in a box).
+const doc = window.parent.document;
+if (!doc.__gap20Keys) {
+  doc.__gap20Keys = true;
+  doc.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (e.metaKey || e.ctrlKey || e.altKey || tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
+    const n = '12345'.indexOf(e.key);
+    if (n < 0) return;
+    const tabs = doc.querySelectorAll('[data-testid="stTab"]');
+    if (tabs[n]) { tabs[n].click(); e.preventDefault(); }
+  });
+}
+</script>
+"""
 
 
 def ticker_tape(items: list[tuple[str, str, float]]) -> str:
@@ -241,13 +300,36 @@ def hero(eyebrow: str, title: str, body: str, chips: list[str]) -> str:
             f'<h1>{title}</h1><p>{body}</p><div class="chips">{chip_html}</div></div>')
 
 
-def kpis(items: list[tuple[str, str, str, str]]) -> str:
-    """items: (label, value, sub, tone) with tone in up / down / blue / ''."""
-    cells = "".join(
-        f'<div class="kpi {t}"><div class="l">{l}</div>'
-        f'<div class="v {t if t in ("up", "down") else ""}">{v}</div><div class="s">{s}</div></div>'
-        for l, v, s, t in items)
-    return f'<div class="kpis" style="grid-template-columns: repeat({len(items)}, minmax(0, 1fr))">{cells}</div>'
+def delta(x: float, ref: str, unit: str = "R", digits: int = 2) -> tuple[str, str]:
+    """Quote-board change badge: ('▲ +0.12R vs every signal', 'up')."""
+    r = round(x, digits)
+    arrow = "▲" if r > 0 else "▼" if r < 0 else "■"
+    return f"{arrow} {x:+.{digits}f}{unit} {ref}", tone(r)
+
+
+def kpis(items: list[tuple], flash: bool = False) -> str:
+    """items: (label, value, sub, tone[, delta]) with tone in up / down / blue / ''.
+    delta is an optional (text, tone) pair from delta(), shown as a quote-board change badge.
+    flash=True makes values blink green / red when they change (used where a control moves them)."""
+    cells = []
+    for item in items:
+        l, v, s, t = item[:4]
+        d = item[4] if len(item) > 4 else None
+        vt = t if t in ("up", "down") else ""
+        badge = f'<span class="chg {d[1]}">{html.escape(d[0])}</span>' if d else ""
+        cells.append(f'<div class="kpi {t}"><div class="l">{l}</div>'
+                     f'<div class="vrow"><span class="v {vt}{" fl-" + vt if flash and vt else ""}">{v}</span>'
+                     f'{badge}</div><div class="s">{s}</div></div>')
+    return (f'<div class="kpis" style="grid-template-columns: repeat({len(items)}, minmax(0, 1fr))">'
+            f'{"".join(cells)}</div>')
+
+
+def ticket(fields: list[tuple[str, str, str]], side: str) -> str:
+    """Order-ticket strip above the position chart. fields: (label, value, tone)."""
+    pill = f'<span class="side {side}">{"▲ LONG" if side == "long" else "▼ SHORT"}</span>'
+    cells = "".join(f'<div class="tf"><div class="l">{l}</div><div class="v {t}">{v}</div></div>'
+                    for l, v, t in fields)
+    return f'<div class="ticket">{pill}{cells}</div>'
 
 
 def panel_head(code: str, title: str, note: str = "") -> str:

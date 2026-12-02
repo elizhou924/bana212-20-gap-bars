@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 from sklearn.metrics import roc_auc_score, roc_curve
 
@@ -245,13 +246,20 @@ with st.sidebar:
 # =====================================================================
 
 last_date = dataset["signal_date"].max()
-html(ds.topbar(f"S&amp;P 500 · 414 TICKERS · 1D BARS · DATA TO {last_date:%Y-%m-%d}"))
+html(ds.topbar([
+    f"S&amp;P 500 · <b>{dataset['ticker'].nunique()}</b> TICKERS · 1D",
+    f"DATA AS OF <b>{last_date:%Y-%m-%d}</b>",
+    f"<b>{len(trades):,}</b> TRADES",
+    f"MODEL <b>GB</b> · EV ≥ <b>{sel['threshold_a']:.3f}</b>",
+    '<span class="ok">● FROZEN</span>',
+]))
 recent = trades.sort_values("exit_date", ascending=False).head(40)
 html(ds.ticker_tape([(r.ticker, f"{'L' if r.direction == 'long' else 'S'} {r.exit_reason.upper()}",
                       r.r_multiple) for r in recent.itertuples()]))
 
 tab_over, tab_explore, tab_model, tab_sim, tab_trades = st.tabs(
-    ["Overview", "Explore", "Model", "Threshold sim", "Trade blotter"])
+    ["**F1** Overview", "**F2** Screener", "**F3** Model", "**F4** Threshold sim", "**F5** Blotter"])
+components.html(ds.KEYS_JS, height=0)
 
 
 # =====================================================================
@@ -270,12 +278,15 @@ with tab_over:
     test_ci = mean_ci("Test")
     test_lift = lift_ci("Test", sel["threshold_a"], n_boot=10000)
     filt_r = test.loc[test["kept"], "r_multiple"].mean()
+    val_auc = summary["gradient_boosting"]["val_auc"]
     html(ds.kpis([
         ("Setups found", f"{len(dataset):,}", f"{(dataset['status'] == 'filled').sum():,} filled", ""),
-        ("Validation AUC", f"{summary['gradient_boosting']['val_auc']:.3f}", "0.500 = coin flip", "blue"),
+        ("Validation AUC", f"{val_auc:.3f}", "0.500 = coin flip", "blue",
+         ds.delta(val_auc - 0.5, "vs coin flip", unit="", digits=3)),
         ("Test · every signal", fmt_r(test["r_multiple"].mean()),
          f"95% CI [{test_ci['ci_low']:+.2f}, {test_ci['ci_high']:+.2f}]", r_tone(test["r_multiple"].mean())),
-        ("Test · ML filter", fmt_r(filt_r), f"{test['kept'].sum()} of {len(test)} trades kept", r_tone(filt_r)),
+        ("Test · ML filter", fmt_r(filt_r), f"{test['kept'].sum()} of {len(test)} trades kept", r_tone(filt_r),
+         ds.delta(filt_r - test["r_multiple"].mean(), "vs all")),
         ("Test lift", fmt_r(test_lift["lift_mean_r"]),
          f"95% CI [{test_lift['ci_low']:+.2f}, {test_lift['ci_high']:+.2f}]", r_tone(test_lift["lift_mean_r"])),
     ]))
@@ -377,11 +388,15 @@ with tab_explore:
     if t.empty:
         st.warning("No trades match these filters.")
     else:
-        m = ml.baseline_metrics(t)
+        m, m_all = ml.baseline_metrics(t), ml.baseline_metrics(trades)
+        filtered = len(t) < len(trades)
         html(ds.kpis([
             ("Trades", f"{int(m['n_trades']):,}", f"{t['ticker'].nunique()} tickers", ""),
-            ("Avg R", fmt_r(m["avg_r"]), f"median {m['median_r']:+.2f}R", r_tone(m["avg_r"])),
-            ("Win rate", f"{m['win_rate']:.1%}", "net of costs", ""),
+            ("Avg R", fmt_r(m["avg_r"]), f"median {m['median_r']:+.2f}R", r_tone(m["avg_r"]),
+             *([ds.delta(m["avg_r"] - m_all["avg_r"], "vs all")] if filtered else [])),
+            ("Win rate", f"{m['win_rate']:.1%}", "net of costs", "",
+             *([ds.delta((m["win_rate"] - m_all["win_rate"]) * 100, "vs all", unit="pt", digits=1)]
+               if filtered else [])),
             ("Profit factor", f"{m['profit_factor']:.2f}", "> 1 = profitable",
              "up" if m["profit_factor"] > 1 else "down"),
             ("Max drawdown", f"{m['max_drawdown_r']:.1f}R", "peak to trough", "down"),
@@ -597,10 +612,11 @@ with tab_sim:
     if len(kept):
         ci = lift_ci(period, th)
         items += [("Kept trades", fmt_r(kept["r_multiple"].mean()),
-                   f"win rate {kept['label'].mean():.0%}", r_tone(kept["r_multiple"].mean())),
+                   f"win rate {kept['label'].mean():.0%}", r_tone(kept["r_multiple"].mean()),
+                   ds.delta(kept["r_multiple"].mean() - t["r_multiple"].mean(), "vs all")),
                   ("Lift", fmt_r(ci["lift_mean_r"]), f"95% CI [{ci['ci_low']:+.2f}, {ci['ci_high']:+.2f}]",
                    r_tone(ci["lift_mean_r"]))]
-    html(ds.kpis(items))
+    html(ds.kpis(items, flash=True))
 
     c1, c2 = st.columns(2, gap="medium")
     with c1, st.container(key="panel-simcurve"):
@@ -658,12 +674,28 @@ with tab_trades:
         cols = ["ticker", "direction", "sector", "signal_date", "entry_date", "exit_date", "exit_reason",
                 "holding_days", "planned_rr", "p", "ev", "kept", "r_multiple", "return_net"]
         view = t[cols].assign(
-            direction=t["direction"].str.upper(), exit_reason=t["exit_reason"].str.upper(),
+            direction=np.where(t["direction"] == "long", "▲ LONG", "▼ SHORT"),
+            exit_reason=t["exit_reason"].str.upper(),
             holding_days=t["holding_days"].astype(int),
             **{c: t[c].dt.strftime("%Y-%m-%d") for c in ["signal_date", "entry_date", "exit_date"]})
+
+        def row_tint(row: pd.Series) -> list[str]:
+            """Blotter look: winners faintly green, losers faintly red."""
+            r = row["r_multiple"]
+            bg = "rgba(38,166,154,0.07)" if r > 0 else "rgba(239,83,80,0.07)" if r < 0 else "transparent"
+            return [f"background-color: {bg}"] * len(row)
+
         styled = (view.style
-                  .map(lambda v: f"color: {UP}" if v > 0 else f"color: {DOWN}" if v < 0 else "",
+                  .apply(row_tint, axis=1)
+                  .map(lambda v: (f"color: {UP}; background-color: rgba(38,166,154,0.18); font-weight: 600"
+                                  if v.endswith("LONG") else
+                                  f"color: {DOWN}; background-color: rgba(239,83,80,0.18); font-weight: 600"),
+                       subset=["direction"])
+                  .map(lambda v: f"color: {UP}; font-weight: 600" if v > 0
+                       else f"color: {DOWN}; font-weight: 600" if v < 0 else "",
                        subset=["r_multiple", "return_net"])
+                  .map(lambda v: f"color: {UP}" if v == "TARGET" else f"color: {DOWN}"
+                       if v in ("STOP", "SAME_BAR") else "", subset=["exit_reason"])
                   .format({"planned_rr": "{:.2f}", "p": "{:.2f}", "ev": "{:+.2f}",
                            "r_multiple": "{:+.2f}R", "return_net": "{:+.2%}"}))
         event = st.dataframe(
@@ -691,6 +723,15 @@ with tab_trades:
     if rows and rows[0] < len(t):
         tr = t.iloc[rows[0]]
         st.write("")
+        rt = r_tone(tr["r_multiple"])
+        html(ds.ticket([
+            ("Symbol", tr["ticker"], ""),
+            ("Stop order", f"{tr['planned_entry']:,.2f}", ""),
+            ("Filled", f"{tr['fill_price']:,.2f} · {tr['entry_date']:%m-%d}", ""),
+            ("Stop / Target", f"{tr['stop']:,.2f} / {tr['target']:,.2f}", ""),
+            ("Exit", f"{tr['exit_price']:,.2f} · {tr['exit_reason'].upper()}", ""),
+            ("Result", f"{fmt_r(tr['r_multiple'])} · {tr['return_net']:+.2%}", rt),
+        ], tr["direction"]))
         html(ds.kpis([
             (f"{tr['ticker']} · {tr['direction']}", fmt_r(tr["r_multiple"]),
              f"exit by {tr['exit_reason']} after {int(tr['holding_days'])}d", r_tone(tr["r_multiple"])),

@@ -109,13 +109,13 @@ streamlit run app.py
 | Tab | What it shows |
 |---|---|
 | Overview | Headline results, cumulative R across train / validation / test, the four test-period filters (as in `test_equity.png`), results by period |
-| Explore | Screener (period, direction, sector, VIX, ML filter) with R distribution, exit reasons, sector and year breakdowns |
+| Screener | Filters (period, direction, sector, VIX, ML filter) with R distribution, exit reasons, sector and year breakdowns |
 | Model | Classifier comparison, ROC curves, permutation importance, p vs EV ranking rule (as in `val_rule_comparison.png`), average R by score group, calibration |
 | Threshold sim | Move the EV cut-off and see trades kept, average R and lift with a bootstrap CI |
-| Trade blotter | Every filled trade; click one to see the position (entry, stop, target, fill, exit) and its features |
+| Blotter | Every filled trade, tinted by result; click one for its order ticket, position (entry, stop, target, fill, exit) and features |
 
 The trading-terminal look (dark theme, fonts, ticker tape, candlestick artwork drawn in code) lives in
-`dashboard_style.py` and `.streamlit/config.toml`.
+`dashboard_style.py` and `.streamlit/config.toml`. Keys 1 – 5 switch tabs (F1 – F5).
 
 ## Limitations
 
