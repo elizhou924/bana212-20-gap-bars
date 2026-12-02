@@ -109,10 +109,13 @@ streamlit run app.py
 | Tab | What it shows |
 |---|---|
 | Overview | Headline results, cumulative R across train / validation / test, every signal vs the ML filter |
-| Explore trades | Filters (period, direction, sector, VIX, ML filter) with R distribution, exit reasons, sector and year breakdowns |
+| Explore | Screener (period, direction, sector, VIX, ML filter) with R distribution, exit reasons, sector and year breakdowns |
 | Model | Classifier comparison (CV and validation AUC), permutation importance, average R by score group, calibration |
-| Threshold simulator | Move the EV cut-off and see trades kept, average R and lift with a bootstrap CI |
-| Trade list | Every filled trade; click one to see its planned levels, result and features |
+| Threshold sim | Move the EV cut-off and see trades kept, average R and lift with a bootstrap CI |
+| Trade blotter | Every filled trade; click one to see the position (entry, stop, target, fill, exit) and its features |
+
+The trading-terminal look (dark theme, fonts, ticker tape, candlestick artwork drawn in code) lives in
+`dashboard_style.py` and `.streamlit/config.toml`.
 
 ## Limitations
 
