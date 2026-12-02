@@ -24,8 +24,14 @@ import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 from sklearn.metrics import roc_auc_score, roc_curve
 
+import importlib
+
 import dashboard_style as ds
 import ml
+
+# Streamlit Cloud keeps imported modules between reruns, so after a git push the new app.py can run
+# against an old dashboard_style. Reloading it (cheap: no data) keeps the two in step.
+ds = importlib.reload(ds)
 from dashboard_style import AMBER, BLUE, BORDER, DOWN, GRAY, MUTED, PURPLE, UP
 from features import FEATURE_COLS
 
